@@ -18,7 +18,9 @@ To see where the time goes in Wukong, I took Nsight captures on Windows and comp
 
 `DXVK_NVAPI_D3D12_NV_SHADER_EXTN=1`
 
-Be careful with it, it does not work in every game. In Gears of War: E-Day it gave me a black screen and a GPU crash, so I keep it off for that game. That was without this patch.
+Be careful with it, it does not work in every game. In Gears of War: E-Day it gave me a black screen and a GPU crash, so I keep it off for that game. That was without this patch, and this patch is not made to fix it.
+
+Gears needs another change in vkd3d-proton. From what I saw, the game never tells NVAPI which slot it uses for these calls (it's u0, space1001). I have a small change for that and it gives the right results in my own test program, but I could not test it in the game, because Nexus (the launcher I use for Gears) refuses to start it with a modified vkd3d-proton. The game also has an anti-cheat, so please don't swap the DLLs there. I don't expect a performance gain anyway, because none of the 448 shaders I recorded before the crash calls SER. That list is not complete, so I can't be 100% sure.
 
 Later I replayed one captured Wukong frame on both systems. It took 22.1 ms on Windows and 23.9 ms on Linux with SER.
 
