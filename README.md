@@ -10,13 +10,15 @@ Over the holidays I compared Windows 11 and Linux on the same PC with the same s
 
 | 4K, average FPS, no frame generation | Windows 11 | Linux | Linux with SER |
 |---|---|---|---|
-| Gears of War: E-Day, DLSS Performance | 92 | 73 | not tested |
+| Gears of War: E-Day, DLSS Performance | 92 | 73 | black screen, crash |
 | Gears of War: E-Day, native TSR | 45 | 38 | not tested |
 | Black Myth: Wukong benchmark, RT Very High | 53 | 44 | 50 |
 
 To see where the time goes in Wukong, I took Nsight captures on Windows and compared them with GPU profiles on Linux. A big part of the gap was in ray tracing. The game asks for SER (Shader Execution Reordering) and on my Linux setup the answer was "not supported" by default. There is already a dxvk-nvapi option to turn it on:
 
 `DXVK_NVAPI_D3D12_NV_SHADER_EXTN=1`
+
+Be careful with it, it does not work in every game. In Gears of War: E-Day it gave me a black screen and a GPU crash, so I keep it off for that game. That was without this patch.
 
 Later I replayed one captured Wukong frame on both systems. It took 22.1 ms on Windows and 23.9 ms on Linux with SER.
 
