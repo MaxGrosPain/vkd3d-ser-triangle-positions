@@ -1,0 +1,399 @@
+diff --color -ru amont/subprojects/dxil-spirv/opcodes/dxil/dxil_nvapi.cpp src-ser99/subprojects/dxil-spirv/opcodes/dxil/dxil_nvapi.cpp
+--- amont/subprojects/dxil-spirv/opcodes/dxil/dxil_nvapi.cpp	2026-12-28 11:12:57.508908500 -0500
++++ src-ser99/subprojects/dxil-spirv/opcodes/dxil/dxil_nvapi.cpp	2026-12-30 15:18:23.925616400 -0500
+@@ -140,12 +140,94 @@
+ 	return root;
+ }
+ 
++// NVAPI hit objects normally map to SPV_NV_shader_invocation_reorder.
++// Triangle positions of a hit object only exist in SPV_EXT_shader_invocation_reorder,
++// so a shader which needs them uses the EXT flavor for all of its hit objects.
++static spv::Op get_hit_object_op(const Converter::Impl &impl, spv::Op op)
++{
++	if (!impl.nvapi.hit_object.requires_ext)
++		return op;
++
++	switch (op)
++	{
++	case spv::OpHitObjectTraceRayNV:
++		return spv::OpHitObjectTraceRayEXT;
++	case spv::OpHitObjectRecordMissNV:
++		return spv::OpHitObjectRecordMissEXT;
++	case spv::OpHitObjectRecordEmptyNV:
++		return spv::OpHitObjectRecordEmptyEXT;
++	case spv::OpHitObjectExecuteShaderNV:
++		return spv::OpHitObjectExecuteShaderEXT;
++	case spv::OpHitObjectGetAttributesNV:
++		return spv::OpHitObjectGetAttributesEXT;
++	case spv::OpHitObjectIsMissNV:
++		return spv::OpHitObjectIsMissEXT;
++	case spv::OpHitObjectIsHitNV:
++		return spv::OpHitObjectIsHitEXT;
++	case spv::OpHitObjectIsEmptyNV:
++		return spv::OpHitObjectIsEmptyEXT;
++	case spv::OpHitObjectGetInstanceIdNV:
++		return spv::OpHitObjectGetInstanceIdEXT;
++	case spv::OpHitObjectGetInstanceCustomIndexNV:
++		return spv::OpHitObjectGetInstanceCustomIndexEXT;
++	case spv::OpHitObjectGetPrimitiveIndexNV:
++		return spv::OpHitObjectGetPrimitiveIndexEXT;
++	case spv::OpHitObjectGetGeometryIndexNV:
++		return spv::OpHitObjectGetGeometryIndexEXT;
++	case spv::OpHitObjectGetHitKindNV:
++		return spv::OpHitObjectGetHitKindEXT;
++	case spv::OpHitObjectGetShaderBindingTableRecordIndexNV:
++		return spv::OpHitObjectGetShaderBindingTableRecordIndexEXT;
++	case spv::OpHitObjectGetShaderRecordBufferHandleNV:
++		return spv::OpHitObjectGetShaderRecordBufferHandleEXT;
++	case spv::OpHitObjectGetRayTMinNV:
++		return spv::OpHitObjectGetRayTMinEXT;
++	case spv::OpHitObjectGetRayTMaxNV:
++		return spv::OpHitObjectGetRayTMaxEXT;
++	case spv::OpHitObjectGetWorldRayOriginNV:
++		return spv::OpHitObjectGetWorldRayOriginEXT;
++	case spv::OpHitObjectGetWorldRayDirectionNV:
++		return spv::OpHitObjectGetWorldRayDirectionEXT;
++	case spv::OpReorderThreadWithHitObjectNV:
++		return spv::OpReorderThreadWithHitObjectEXT;
++	case spv::OpReorderThreadWithHintNV:
++		return spv::OpReorderThreadWithHintEXT;
++	default:
++		return op;
++	}
++}
++
++static spv::StorageClass get_hit_object_attribute_storage(const Converter::Impl &impl)
++{
++	return impl.nvapi.hit_object.requires_ext ? spv::StorageClassHitObjectAttributeEXT :
++	                                            spv::StorageClassHitObjectAttributeNV;
++}
++
++static void add_hit_object_capability(Converter::Impl &impl)
++{
++	auto &builder = impl.builder();
++	if (impl.nvapi.hit_object.requires_ext)
++	{
++		builder.addExtension("SPV_EXT_shader_invocation_reorder");
++		builder.addCapability(spv::CapabilityShaderInvocationReorderEXT);
++	}
++	else
++	{
++		builder.addExtension("SPV_NV_shader_invocation_reorder");
++		builder.addCapability(spv::CapabilityShaderInvocationReorderNV);
++	}
++}
++
+ static spv::Id build_hit_object_nv(Converter::Impl &impl, const llvm::Value *instruction)
+ {
+ 	auto *root = find_hit_object_nv_root(impl, instruction);
+ 	auto &variable = impl.nvapi.hit_object.variables[root];
+ 	if (!variable)
+-		variable = impl.create_variable(spv::StorageClassFunction, impl.builder().makeHitObjectNVType());
++	{
++		variable = impl.create_variable(spv::StorageClassFunction,
++		                                impl.nvapi.hit_object.requires_ext ? impl.builder().makeHitObjectType() :
++		                                                                     impl.builder().makeHitObjectNVType());
++	}
+ 	return variable;
+ }
+ 
+@@ -686,8 +768,7 @@
+ 
+ 	auto &builder = impl.builder();
+ 
+-	builder.addExtension("SPV_NV_shader_invocation_reorder");
+-	builder.addCapability(spv::CapabilityShaderInvocationReorderNV);
++	add_hit_object_capability(impl);
+ 
+ 	spv::Id acceleration_structure = impl.get_id_for_value(instruction->getOperand(1));
+ 	spv::Id ray_flags = impl.get_id_for_value(instruction->getOperand(2));
+@@ -720,7 +801,7 @@
+ 
+ 	spv::Id variable = build_hit_object_nv(impl, hit_object);
+ 
+-	auto op = impl.allocate(spv::OpHitObjectTraceRayNV);
++	auto op = impl.allocate(get_hit_object_op(impl, spv::OpHitObjectTraceRayNV));
+ 	op->add_id(variable);
+ 	op->add_id(acceleration_structure);
+ 	op->add_id(ray_flags);
+@@ -766,8 +847,7 @@
+ 
+ 	auto &builder = impl.builder();
+ 
+-	builder.addExtension("SPV_NV_shader_invocation_reorder");
+-	builder.addCapability(spv::CapabilityShaderInvocationReorderNV);
++	add_hit_object_capability(impl);
+ 
+ 	spv::Id acceleration_structure = impl.get_id_for_value(instruction->getOperand(1));
+ 
+@@ -789,7 +869,7 @@
+ 
+ 	bool needs_temp_copy = impl.get_needs_temp_storage_copy(attributes);
+ 	spv::Id attribute_var_id = needs_temp_copy
+-		? emit_temp_storage_copy(impl, attributes, spv::StorageClassHitObjectAttributeNV)
++		? emit_temp_storage_copy(impl, attributes, get_hit_object_attribute_storage(impl))
+ 		: impl.get_id_for_value(attributes);
+ 
+ 	spv::Id variable = build_hit_object_nv(impl, hit_object);
+@@ -838,8 +918,7 @@
+ 
+ 	auto &builder = impl.builder();
+ 
+-	builder.addExtension("SPV_NV_shader_invocation_reorder");
+-	builder.addCapability(spv::CapabilityShaderInvocationReorderNV);
++	add_hit_object_capability(impl);
+ 
+ 	spv::Id float32 = builder.makeFloatType(32);
+ 	spv::Id ray_origin_vec = impl.build_vector(float32, ray_origin, 3);
+@@ -847,8 +926,10 @@
+ 
+ 	spv::Id variable = build_hit_object_nv(impl, impl.nvapi.hit_object.command_results.at(impl.nvapi.doorbell));
+ 
+-	auto op = impl.allocate(spv::OpHitObjectRecordMissNV);
++	auto op = impl.allocate(get_hit_object_op(impl, spv::OpHitObjectRecordMissNV));
+ 	op->add_id(variable);
++	if (impl.nvapi.hit_object.requires_ext)
++		op->add_id(builder.makeUintConstant(0)); // NVAPI has no ray flags here.
+ 	op->add_id(index);
+ 	op->add_id(ray_origin_vec);
+ 	op->add_id(tmin);
+@@ -871,18 +952,17 @@
+ 
+ 		auto &builder = impl.builder();
+ 
+-		builder.addExtension("SPV_NV_shader_invocation_reorder");
+-		builder.addCapability(spv::CapabilityShaderInvocationReorderNV);
++		add_hit_object_capability(impl);
+ 
+ 		Operation *op;
+ 
+ 		if (c->getUniqueInteger().getZExtValue())
+ 		{
+-			op = impl.allocate(spv::OpReorderThreadWithHitObjectNV);
++			op = impl.allocate(get_hit_object_op(impl, spv::OpReorderThreadWithHitObjectNV));
+ 			op->add_id(hit_object);
+ 		}
+ 		else
+-			op = impl.allocate(spv::OpReorderThreadWithHintNV);
++			op = impl.allocate(get_hit_object_op(impl, spv::OpReorderThreadWithHintNV));
+ 
+ 		op->add_id(hint);
+ 		op->add_id(bits);
+@@ -906,7 +986,7 @@
+ 		? emit_temp_storage_copy(impl, ray_payload, spv::StorageClassRayPayloadKHR)
+ 		: impl.get_id_for_value(ray_payload);
+ 
+-	auto *op = impl.allocate(spv::Op::OpHitObjectExecuteShaderNV);
++	auto *op = impl.allocate(get_hit_object_op(impl, spv::OpHitObjectExecuteShaderNV));
+ 	op->add_id(hit_object);
+ 	op->add_id(ray_payload_var_id);
+ 	impl.add(op);
+@@ -954,7 +1034,7 @@
+ 		return false;
+ 	}
+ 
+-	auto *is_op = impl.allocate(op, builder.makeBoolType());
++	auto *is_op = impl.allocate(get_hit_object_op(impl, op), builder.makeBoolType());
+ 	is_op->add_id(hit_object);
+ 	impl.add(is_op);
+ 
+@@ -1011,7 +1091,7 @@
+ 		return false;
+ 	}
+ 
+-	auto *get_op = impl.allocate(op, builder.makeUintType(32));
++	auto *get_op = impl.allocate(get_hit_object_op(impl, op), builder.makeUintType(32));
+ 	get_op->add_id(hit_object);
+ 	impl.add(get_op);
+ 
+@@ -1033,7 +1113,7 @@
+ 
+ 	for (auto op : { spv::OpHitObjectGetRayTMinNV, spv::OpHitObjectGetRayTMaxNV })
+ 	{
+-		auto *get_op = impl.allocate(op, float32);
++		auto *get_op = impl.allocate(get_hit_object_op(impl, op), float32);
+ 		get_op->add_id(hit_object);
+ 		impl.add(get_op);
+ 
+@@ -1046,7 +1126,7 @@
+ 
+ 	for (auto op : { spv::OpHitObjectGetWorldRayOriginNV, spv::OpHitObjectGetWorldRayDirectionNV })
+ 	{
+-		auto *get_op = impl.allocate(op, vec3float32);
++		auto *get_op = impl.allocate(get_hit_object_op(impl, op), vec3float32);
+ 		get_op->add_id(hit_object);
+ 		impl.add(get_op);
+ 
+@@ -1076,10 +1156,10 @@
+ 
+ 	bool needs_temp_copy = impl.get_needs_temp_storage_copy(attributes);
+ 	spv::Id attributes_var_id = needs_temp_copy
+-		? emit_temp_storage_copy(impl, attributes, spv::StorageClassHitObjectAttributeNV)
++		? emit_temp_storage_copy(impl, attributes, get_hit_object_attribute_storage(impl))
+ 		: impl.get_id_for_value(attributes);
+ 
+-	auto op = impl.allocate(spv::OpHitObjectGetAttributesNV);
++	auto op = impl.allocate(get_hit_object_op(impl, spv::OpHitObjectGetAttributesNV));
+ 	op->add_id(hit_object);
+ 	op->add_id(attributes_var_id);
+ 	impl.add(op);
+@@ -1107,7 +1187,9 @@
+ 		spv::Id srb_struct = builder.makeStructType({ srb_array }, "HitObjectSRB");
+ 
+ 		builder.addDecoration(srb_struct, spv::DecorationBlock);
+-		builder.addDecoration(srb_struct, spv::DecorationHitObjectShaderRecordBufferNV);
++		builder.addDecoration(srb_struct, impl.nvapi.hit_object.requires_ext ?
++		                                      spv::DecorationHitObjectShaderRecordBufferEXT :
++		                                      spv::DecorationHitObjectShaderRecordBufferNV);
+ 
+ 		builder.addMemberDecoration(srb_struct, 0, spv::DecorationOffset, 0);
+ 		builder.addMemberDecoration(srb_struct, 0, spv::DecorationNonWritable);
+@@ -1116,7 +1198,7 @@
+ 		impl.nvapi.hit_object.srb_member_ptr = builder.makePointer(spv::StorageClassPhysicalStorageBuffer, uint32);
+ 	}
+ 
+-	auto *op = impl.allocate(spv::OpHitObjectGetShaderRecordBufferHandleNV, builder.makeVectorType(uint32, 2));
++	auto *op = impl.allocate(get_hit_object_op(impl, spv::OpHitObjectGetShaderRecordBufferHandleNV), builder.makeVectorType(uint32, 2));
+ 	op->add_id(hit_object);
+ 	impl.add(op);
+ 
+@@ -1149,12 +1231,11 @@
+ {
+ 	auto &builder = impl.builder();
+ 
+-	builder.addExtension("SPV_NV_shader_invocation_reorder");
+-	builder.addCapability(spv::CapabilityShaderInvocationReorderNV);
++	add_hit_object_capability(impl);
+ 
+ 	spv::Id variable = build_hit_object_nv(impl, impl.nvapi.hit_object.command_results.at(impl.nvapi.doorbell));
+ 
+-	auto op = impl.allocate(spv::OpHitObjectRecordEmptyNV);
++	auto op = impl.allocate(get_hit_object_op(impl, spv::OpHitObjectRecordEmptyNV));
+ 	op->add_id(variable);
+ 	impl.add(op);
+ 
+@@ -1244,6 +1325,27 @@
+ 	return true;
+ }
+ 
++static bool emit_nvapi_extn_op_hit_object_get_triangle_object_positions(Converter::Impl &impl)
++{
++	spv::Id hit_object = get_argument(impl, NVAPI_ARGUMENT_SRC0U + 0);
++
++	auto &builder = impl.builder();
++	auto float32 = builder.makeFloatType(32);
++	auto vec3float32 = builder.makeVectorType(float32, 3);
++	auto array3vec3float32 = builder.makeArrayType(vec3float32, builder.makeUintConstant(3), 0);
++
++	add_hit_object_capability(impl);
++	builder.addExtension("SPV_KHR_ray_tracing_position_fetch");
++	builder.addCapability(spv::CapabilityRayTracingPositionFetchKHR);
++
++	auto *positions = impl.allocate(spv::OpHitObjectGetIntersectionTriangleVertexPositionsEXT, array3vec3float32);
++	positions->add_id(hit_object);
++	impl.add(positions);
++
++	emit_nvapi_triangle_object_positions(impl, positions->id);
++	return true;
++}
++
+ static bool emit_nvapi_extn_op_rt_intersection_triangle_object_positions(Converter::Impl &impl,
+                                                                          spv::RayQueryIntersection intersection)
+ {
+@@ -1700,6 +1802,7 @@
+ 		case NV_EXTN_OP_HIT_OBJECT_GET_CLUSTER_ID:
+ 		case NV_EXTN_OP_HIT_OBJECT_GET_SPHERE_OBJECT_POSITION_AND_RADIUS:
+ 		case NV_EXTN_OP_HIT_OBJECT_GET_LSS_OBJECT_POSITIONS_AND_RADII:
++		case NV_EXTN_OP_HIT_OBJECT_GET_TRIANGLE_OBJECT_POSITIONS:
+ 			return fake_doorbell_inputs[NVAPI_ARGUMENT_SRC0U + 0] != nullptr;
+ 
+ 		case NV_EXTN_OP_HIT_OBJECT_LOAD_LOCAL_ROOT_TABLE_CONSTANT:
+@@ -1763,6 +1866,24 @@
+ 	if (c != nullptr)
+ 	{
+ 		auto opcode = uint32_t(c->getUniqueInteger().getZExtValue());
++		if (analysis)
++		{
++			switch (opcode)
++			{
++			case NV_EXTN_OP_HIT_OBJECT_MAKE_HIT:
++			case NV_EXTN_OP_HIT_OBJECT_MAKE_HIT_WITH_RECORD_INDEX:
++			case NV_EXTN_OP_HIT_OBJECT_GET_CLUSTER_ID:
++			case NV_EXTN_OP_HIT_OBJECT_IS_SPHERE_HIT:
++			case NV_EXTN_OP_HIT_OBJECT_IS_LSS_HIT:
++			case NV_EXTN_OP_HIT_OBJECT_GET_SPHERE_OBJECT_POSITION_AND_RADIUS:
++			case NV_EXTN_OP_HIT_OBJECT_GET_LSS_OBJECT_POSITIONS_AND_RADII:
++				hit_object.requires_nv = true;
++				break;
++			default:
++				break;
++			}
++		}
++
+ 		switch (opcode)
+ 		{
+ 		case NV_EXTN_OP_SHFL:
+@@ -1857,6 +1978,15 @@
+ 				return false;
+ 			break;
+ 
++		case NV_EXTN_OP_HIT_OBJECT_GET_TRIANGLE_OBJECT_POSITIONS:
++			impl.spirv_module.set_override_spirv_version(0x10400);
++			impl.nvapi.num_expected_clock_outputs = 9;
++			if (analysis)
++				impl.nvapi.hit_object.requires_ext = true;
++			else if (!emit_nvapi_extn_op_hit_object_get_triangle_object_positions(impl))
++				return false;
++			break;
++
+ 		case NV_EXTN_OP_HIT_OBJECT_GET_RAY_DESC:
+ 			impl.nvapi.num_expected_clock_outputs = 8;
+ 			if (!analysis && !emit_nvapi_extn_op_hit_object_get_ray_desc(impl))
+@@ -2434,6 +2564,20 @@
+ 	if (!impl.options.nvapi.enabled)
+ 		return true;
+ 
++	if (impl.nvapi.hit_object.requires_ext)
++	{
++		if (impl.nvapi.hit_object.requires_nv)
++		{
++			LOGE("NVAPI hit-object triangle positions cannot be combined with NV-only hit-object opcodes.\n");
++			return false;
++		}
++
++		// Attributes may have been marked before we knew which flavor is needed.
++		for (auto &storage : impl.handle_to_storage_class)
++			if (storage.second == spv::StorageClassHitObjectAttributeNV)
++				storage.second = spv::StorageClassHitObjectAttributeEXT;
++	}
++
+ 	auto &parents = impl.nvapi.hit_object.parents;
+ 	Vector<const llvm::PHINode *> phis;
+ 	for (auto *bb : visit_order)
+diff --color -ru amont/subprojects/dxil-spirv/opcodes/dxil/dxil_nvapi.hpp src-ser99/subprojects/dxil-spirv/opcodes/dxil/dxil_nvapi.hpp
+--- amont/subprojects/dxil-spirv/opcodes/dxil/dxil_nvapi.hpp	2026-12-28 11:12:57.508908500 -0500
++++ src-ser99/subprojects/dxil-spirv/opcodes/dxil/dxil_nvapi.hpp	2026-12-30 15:18:23.925746400 -0500
+@@ -52,6 +52,8 @@
+ 	{
+ 		spv::Id srb_ptr = 0;
+ 		spv::Id srb_member_ptr = 0;
++		bool requires_ext = false;
++		bool requires_nv = false;
+ 
+ 		// Workaround for the same issue as SM 6.9 HitObjects
+ 		// (by-value semantics in DXIL breaking with Phi ops).
+--- amont/libs/vkd3d/device_vkd3d_ext.c	2026-12-30 03:51:14.351771200 -0500
++++ src-ser99/libs/vkd3d/device_vkd3d_ext.c	2026-12-30 15:20:02.493934500 -0500
+@@ -763,6 +763,12 @@
+         case NV_EXTN_OP_RT_COMMITTED_TRIANGLE_OBJECT_POSITIONS:
+             return device->device_info.ray_tracing_position_fetch_features.rayTracingPositionFetch ? TRUE : FALSE;
+ 
++        case NV_EXTN_OP_HIT_OBJECT_GET_TRIANGLE_OBJECT_POSITIONS:
++            /* Only expressible with the EXT flavor of hit objects. */
++            return ser_features->rayTracingInvocationReorder &&
++                    device->device_info.invocation_reorder_features.rayTracingInvocationReorder &&
++                    device->device_info.ray_tracing_position_fetch_features.rayTracingPositionFetch ? TRUE : FALSE;
++
+         case NV_EXTN_OP_RT_SPHERE_OBJECT_POSITION_AND_RADIUS:
+         case NV_EXTN_OP_RT_CANDIDATE_SPHERE_OBJECT_POSITION_AND_RADIUS:
+         case NV_EXTN_OP_RT_COMMITTED_SPHERE_OBJECT_POSITION_AND_RADIUS:
